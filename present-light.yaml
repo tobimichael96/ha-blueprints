@@ -69,8 +69,13 @@ blueprint:
 mode: restart
 
 triggers:
+  # Ignore drops to unavailable/unknown (e.g. ESPHome/MQTT unloading during an HA
+  # shutdown), so a lost sensor never counts as "room empty" and turns the light off.
   - trigger: state
     entity_id: !input occupied_binary_sensor
+    not_to:
+      - unavailable
+      - unknown
   - triggers: !input additional_trigger
 
 actions:
