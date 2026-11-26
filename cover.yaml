@@ -152,12 +152,42 @@ trigger:
       - "Open"
       - "Tilted"
     id: window_opened
+  # A reconnect (device back from unavailable) or an HA restart re-stamps the
+  # cover's last_changed without anyone moving it. Without these triggers that
+  # looks like a manual move and starts the manual override.
+  - platform: state
+    entity_id: !input room_cover
+    from:
+      - unavailable
+      - unknown
+    not_to:
+      - unavailable
+      - unknown
+    id: cover_reconnected
+  - platform: homeassistant
+    event: start
+    id: cover_reconnected
 
 condition:
   - condition: template
-    value_template: "{{ not is_manual_override }}"
+    value_template: "{{ trigger.id == 'cover_reconnected' or not is_manual_override }}"
 
 action:
+  # Reconnect/restart: mark last_changed as automation-made so it isn't read as manual.
+  - if:
+      - condition: trigger
+        id: cover_reconnected
+    then:
+      - service: input_datetime.set_datetime
+        target:
+          entity_id: !input last_automation_change_helper
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+      # Don't move on a reconnect; the next desired-position change does that.
+      # Side effect: a real manual override still running at the moment of the
+      # reconnect ends there.
+      - stop: "Cover reconnected; last_auto stamped, nothing moved."
+
   # Update saved target position
   - service: input_number.set_value
     target:
