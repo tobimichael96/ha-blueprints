@@ -167,10 +167,18 @@ trigger:
   - platform: homeassistant
     event: start
     id: cover_reconnected
+  # Position settled (after any move). If a manual move ended exactly at the
+  # desired position, there is nothing to protect: the override is cleared.
+  - platform: state
+    entity_id: !input room_cover
+    attribute: current_position
+    for:
+      seconds: 10
+    id: position_settled
 
 condition:
   - condition: template
-    value_template: "{{ trigger.id == 'cover_reconnected' or not is_manual_override }}"
+    value_template: "{{ trigger.id in ['cover_reconnected', 'position_settled'] or not is_manual_override }}"
 
 action:
   # Reconnect/restart: mark last_changed as automation-made so it isn't read as manual.
@@ -187,6 +195,23 @@ action:
       # Side effect: a real manual override still running at the moment of the
       # reconnect ends there.
       - stop: "Cover reconnected; last_auto stamped, nothing moved."
+
+  # Manual move that ended at the desired position: stamp last_auto so it no
+  # longer counts as a manual override. Never moves the cover.
+  - if:
+      - condition: trigger
+        id: position_settled
+    then:
+      - if:
+          - condition: template
+            value_template: "{{ is_manual_override and current_position == desired_position }}"
+        then:
+          - service: input_datetime.set_datetime
+            target:
+              entity_id: !input last_automation_change_helper
+            data:
+              datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+      - stop: "Position settled; override cleared if it matched the desired position."
 
   # Update saved target position
   - service: input_number.set_value
